@@ -1,0 +1,143 @@
+
+USE [UP02.01];
+GO
+
+-- Удаляем старые таблицы в правильном порядке (из-за внешних ключей)
+IF OBJECT_ID('dbo.OrderItems', 'U') IS NOT NULL DROP TABLE dbo.OrderItems;
+IF OBJECT_ID('dbo.Orders', 'U') IS NOT NULL DROP TABLE dbo.Orders;
+IF OBJECT_ID('dbo.Products', 'U') IS NOT NULL DROP TABLE dbo.Products;
+IF OBJECT_ID('dbo.Suppliers', 'U') IS NOT NULL DROP TABLE dbo.Suppliers;
+IF OBJECT_ID('dbo.Categories', 'U') IS NOT NULL DROP TABLE dbo.Categories;
+IF OBJECT_ID('dbo.Users', 'U') IS NOT NULL DROP TABLE dbo.Users;
+GO
+
+-- ------------------------------------------------------------
+-- 1. Пользователи
+-- ------------------------------------------------------------
+CREATE TABLE dbo.Users (
+    UserId   INT IDENTITY(1,1) PRIMARY KEY,
+    Login    NVARCHAR(50)  NOT NULL UNIQUE,
+    Password NVARCHAR(50)  NOT NULL,
+    FullName NVARCHAR(150) NOT NULL,
+    Role     NVARCHAR(20)  NOT NULL CHECK (Role IN ('client', 'manager', 'admin'))
+);
+GO
+
+-- ------------------------------------------------------------
+-- 2. Категории товаров
+-- ------------------------------------------------------------
+CREATE TABLE dbo.Categories (
+    CategoryId   INT IDENTITY(1,1) PRIMARY KEY,
+    CategoryName NVARCHAR(100) NOT NULL UNIQUE
+);
+GO
+
+-- ------------------------------------------------------------
+-- 3. Поставщики
+-- ------------------------------------------------------------
+CREATE TABLE dbo.Suppliers (
+    SupplierId   INT IDENTITY(1,1) PRIMARY KEY,
+    SupplierName NVARCHAR(100) NOT NULL UNIQUE
+);
+GO
+
+-- ------------------------------------------------------------
+-- 4. Товары (велосипеды)
+-- ------------------------------------------------------------
+CREATE TABLE dbo.Products (
+    ProductId       INT IDENTITY(1,1) PRIMARY KEY,
+    Name            NVARCHAR(200)  NOT NULL,
+    CategoryId      INT            NOT NULL,
+    Description     NVARCHAR(1000) NULL,
+    Manufacturer    NVARCHAR(150)  NULL,
+    SupplierId      INT            NOT NULL,
+    Price           DECIMAL(10,2)  NOT NULL CHECK (Price >= 0),
+    Unit            NVARCHAR(20)   NOT NULL DEFAULT N'шт.',
+    StockQuantity   INT            NOT NULL DEFAULT 0 CHECK (StockQuantity >= 0),
+    DiscountPercent DECIMAL(5,2)   NOT NULL DEFAULT 0 CHECK (DiscountPercent >= 0),
+    ImagePath       NVARCHAR(500)  NULL,
+    CONSTRAINT FK_Products_Categories FOREIGN KEY (CategoryId) REFERENCES dbo.Categories(CategoryId),
+    CONSTRAINT FK_Products_Suppliers  FOREIGN KEY (SupplierId) REFERENCES dbo.Suppliers(SupplierId)
+);
+GO
+
+-- ------------------------------------------------------------
+-- 5. Заказы
+-- ------------------------------------------------------------
+CREATE TABLE dbo.Orders (
+    OrderId       INT IDENTITY(1,1) PRIMARY KEY,
+    Article       NVARCHAR(50)  NOT NULL,
+    Status        NVARCHAR(50)  NOT NULL CHECK (Status IN (N'Новый', N'В обработке', N'Доставлен', N'Отменён')),
+    PickupAddress NVARCHAR(300) NOT NULL,
+    OrderDate     DATE          NOT NULL,
+    DeliveryDate  DATE          NULL
+);
+GO
+
+-- ------------------------------------------------------------
+-- 6. Состав заказа (M:N)
+-- ------------------------------------------------------------
+CREATE TABLE dbo.OrderItems (
+    OrderItemId INT IDENTITY(1,1) PRIMARY KEY,
+    OrderId     INT NOT NULL,
+    ProductId   INT NOT NULL,
+    Quantity    INT NOT NULL CHECK (Quantity > 0),
+    CONSTRAINT FK_OrderItems_Orders   FOREIGN KEY (OrderId)   REFERENCES dbo.Orders(OrderId)   ON DELETE CASCADE,
+    CONSTRAINT FK_OrderItems_Products FOREIGN KEY (ProductId) REFERENCES dbo.Products(ProductId)
+);
+GO
+
+-- ============================================================
+-- Тестовые данные
+-- ============================================================
+
+INSERT INTO dbo.Users (Login, Password, FullName, Role) VALUES
+(N'client1',  N'123', N'Иванов Иван Иванович',     N'client'),
+(N'manager1', N'123', N'Петрова Анна Сергеевна',   N'manager'),
+(N'admin1',   N'123', N'Сидоров Алексей Петрович', N'admin');
+GO
+
+INSERT INTO dbo.Categories (CategoryName) VALUES
+(N'Горные'),
+(N'Шоссейные'),
+(N'Детские'),
+(N'Городские');
+GO
+
+INSERT INTO dbo.Suppliers (SupplierName) VALUES
+(N'Вело-Опт'),
+(N'Спорт-Трейд'),
+(N'Байк-Мастер');
+GO
+
+INSERT INTO dbo.Products
+(Name, CategoryId, Description, Manufacturer, SupplierId, Price, Unit, StockQuantity, DiscountPercent, ImagePath)
+VALUES
+(N'Stels Navigator 500', 1, N'Горный велосипед, 21 скорость',         N'Stels',   1, 25000.00, N'шт.', 10,  0.00, NULL),
+(N'Forward Apache 2.0',  1, N'Горный велосипед, алюминиевая рама',    N'Forward', 1, 32000.50, N'шт.',  5, 18.00, NULL),
+(N'Merida Scultura 100', 2, N'Шоссейный велосипед, карбоновая вилка', N'Merida',  2, 55000.00, N'шт.',  3,  5.00, NULL),
+(N'Trek FX 2',           4, N'Городской велосипед, гибрид',            N'Trek',    2, 48000.00, N'шт.',  0,  0.00, NULL),
+(N'STELS Pilot 150',     3, N'Детский велосипед, 6 скоростей',         N'Stels',   3, 12000.00, N'шт.', 20, 20.00, NULL),
+(N'Aist 26',             4, N'Городской велосипед, стальная рама',     N'Aist',    3, 18000.00, N'шт.',  8,  0.00, NULL);
+GO
+
+INSERT INTO dbo.Orders (Article, Status, PickupAddress, OrderDate, DeliveryDate) VALUES
+(N'ORD-001', N'Новый',     N'г. Москва, ул. Ленина, 10',          '2026-01-15', NULL),
+(N'ORD-002', N'Доставлен', N'г. Санкт-Петербург, Невский пр., 20', '2026-01-10', '2026-01-12');
+GO
+
+INSERT INTO dbo.OrderItems (OrderId, ProductId, Quantity) VALUES
+(1, 1, 1),
+(2, 2, 1);
+GO
+
+-- ============================================================
+-- Проверка (исправленная — RowCount в квадратных скобках)
+-- ============================================================
+SELECT 'Users'      AS TableName, COUNT(*) AS [RowCount] FROM dbo.Users
+UNION ALL SELECT 'Categories', COUNT(*) FROM dbo.Categories
+UNION ALL SELECT 'Suppliers',  COUNT(*) FROM dbo.Suppliers
+UNION ALL SELECT 'Products',   COUNT(*) FROM dbo.Products
+UNION ALL SELECT 'Orders',     COUNT(*) FROM dbo.Orders
+UNION ALL SELECT 'OrderItems', COUNT(*) FROM dbo.OrderItems;
+GO
